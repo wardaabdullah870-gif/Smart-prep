@@ -9,6 +9,11 @@
 // type values: "breakfast" | "lunch" | "dinner"
 // Always use "cup" (never "cups") so the grocery list can merge quantities.
 
+// Always use "cup" (never "cups") so the grocery list can merge quantities.
+
+import { moreRecipes } from "./moreRecipes.js";
+
+
 const rawRecipes = [
   // --- INDIAN / PAKISTANI ---
   { id: 1, name: "Masala Omelette", time: 10, type: "breakfast", goal: "lose_weight", cuisine: "indian", dietType: "eggetarian", ingredients: [{name: "Eggs", qty: 2, unit: "whole"}, {name: "Onion", qty: 1, unit: "whole"}] },
@@ -113,7 +118,7 @@ const rawRecipes = [
 // Adjust these numbers to match how you wrote the quantities.
 const FOUR_SERVING_IDS = new Set([3, 4, 6, 8, 10, 29, 88, 89, 92, 93, 94, 95]);
 
-export const allRecipes = rawRecipes.map((r) => ({
+export const allRecipes = [...rawRecipes, ...moreRecipes].map((r) => ({
   ...r,
   servings: FOUR_SERVING_IDS.has(r.id) ? 4 : 2,
 }));

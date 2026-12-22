@@ -5,9 +5,12 @@ import './App.css';
 import Profile from './Profile';
 import { generatePlan, swapSingleMeal } from './generatePlan';
 import { getFoodImage } from './images.js';
-import { Utensils, Calendar, ShoppingCart, Settings, Trash2, Check, Users } from 'lucide-react';
+import { Utensils, Calendar, ShoppingCart, Settings, Trash2, Check, Users, Refrigerator, ChefHat, Heart } from 'lucide-react';
 import { supabase } from './supabase';
 import Auth from './Auth';
+import WhatsAtHome from './WhatsAtHome';
+import CookToday from './CookToday';
+import Favourites from './Favourites';
 
 function App() {
   const [profile, setProfile] = useState(null);
@@ -18,6 +21,7 @@ function App() {
   const [session, setSession] = useState(null);
   const [sessionLoading, setSessionLoading] = useState(true);
   const [notice, setNotice] = useState('');
+  const [editing, setEditing] = useState(false);
 
   // 1. Check Auth Session
   useEffect(() => {
@@ -68,15 +72,18 @@ function App() {
   };
 
   const handleProfileSave = (userProfile) => {
-    setProfile(userProfile);
+    setEditing(false);
+    // keep saved favourites when the user edits their settings
+    const merged = { ...userProfile, favourites: profile?.favourites || [] };
+    setProfile(merged);
     setIsGenerating(true);
     setActiveTab('meals');
 
     setTimeout(() => {
-      const newPlan = generatePlan(userProfile);
+      const newPlan = generatePlan(merged);
       setWeekPlan(newPlan);
       setIsGenerating(false);
-      saveToDatabase(userProfile, newPlan);
+      saveToDatabase(merged, newPlan);
     }, 1000);
   };
 
@@ -97,6 +104,18 @@ function App() {
     saveToDatabase(null, []);
     setProfile(null);
     setWeekPlan([]);
+    setEditing(false);
+  };
+
+  const toggleFavourite = (meal) => {
+    const current = profile.favourites || [];
+    const exists = current.some(f => f.name === meal.name);
+    const updated = exists
+      ? current.filter(f => f.name !== meal.name)
+      : [...current, meal];
+    const newProfile = { ...profile, favourites: updated };
+    setProfile(newProfile);
+    saveToDatabase(newProfile, weekPlan);
   };
 
   // --- RENDER LOGIC ---
@@ -126,8 +145,10 @@ function App() {
     );
   }
 
-  // 4. If user has no profile, show the setup screen
-  if (!profile) return <Profile onSave={handleProfileSave} />;
+  // 4. If user has no profile (or is editing), show the settings screen
+  if (!profile || editing) {
+    return <Profile onSave={handleProfileSave} initial={profile} />;
+  }
 
   // 5. If generating, show spinner
   if (isGenerating) {
@@ -138,6 +159,10 @@ function App() {
       </div>
     );
   }
+
+  // --- FAVOURITES HELPERS ---
+  const favourites = profile.favourites || [];
+  const isFav = (meal) => favourites.some(f => f.name === meal.name);
 
   // --- GROCERY LIST ---
   const householdSize = profile.householdSize || 1;
@@ -150,6 +175,9 @@ function App() {
       // so scale by household size / servings.
       const multiplier = householdSize / (meal.servings || 2);
       meal.ingredients.forEach(ing => {
+        // Picky Eater Mode: don't buy ingredients the user wants left out
+        if ((meal.skip || []).some(w => ing.name.toLowerCase().includes(w.toLowerCase()))) return;
+
         const unit = ing.unit === 'cups' ? 'cup' : ing.unit;
         const key = `${ing.name.toLowerCase()}-${unit}`;
         if (groceryDict[key]) {
@@ -175,7 +203,7 @@ function App() {
           </div>
         </div>
         <div className="header-actions">
-          <button className="btn btn-outline" onClick={() => setProfile(null)}>
+          <button className="btn btn-outline" onClick={() => setEditing(true)}>
             <Settings size={16} /> Edit
           </button>
           <button className="btn btn-danger" onClick={() => { supabase.auth.signOut(); handleReset(); }}>
@@ -196,6 +224,15 @@ function App() {
         </button>
         <button className={`tab ${activeTab === 'grocery' ? 'active' : ''}`} onClick={() => setActiveTab('grocery')}>
           <ShoppingCart size={18} /> Grocery List
+        </button>
+        <button className={`tab ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>
+          <Refrigerator size={18} /> What's at home?
+        </button>
+        <button className={`tab ${activeTab === 'today' ? 'active' : ''}`} onClick={() => setActiveTab('today')}>
+          <ChefHat size={18} /> Cook today
+        </button>
+        <button className={`tab ${activeTab === 'favs' ? 'active' : ''}`} onClick={() => setActiveTab('favs')}>
+          <Heart size={18} /> Favourites
         </button>
       </div>
 
@@ -220,6 +257,7 @@ function App() {
               <div className="day-grid">
                 {dayObj.meals.map((meal, mealIndex) => (
                   <div key={`${meal.id}-${meal.name}-${mealIndex}`} className={`meal-card ${meal.type}`} style={{ padding: 0, overflow: 'hidden', position: 'relative' }}>
+                    {/* Swap button (top right) */}
                     <button
                       onClick={() => handleSwapMeal(dayIndex, mealIndex, meal.type)}
                       style={{ position: 'absolute', top: '10px', right: '10px', background: 'rgba(255,255,255,0.9)', border: 'none', borderRadius: '50%', width: '35px', height: '35px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.2)', zIndex: 10 }}
@@ -227,6 +265,16 @@ function App() {
                     >
                       🔄
                     </button>
+
+                    {/* Favourite button (top left) */}
+                    <button
+                      onClick={() => toggleFavourite(meal)}
+                      title="Favourite"
+                      style={{ position: 'absolute', top: '10px', left: '10px', background: 'rgba(255,255,255,0.9)', border: 'none', borderRadius: '50%', width: '35px', height: '35px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', boxShadow: '0 2px 5px rgba(0,0,0,0.2)', zIndex: 10 }}
+                    >
+                      {isFav(meal) ? '❤️' : '🤍'}
+                    </button>
+
                     <img
                       src={getFoodImage(meal)}
                       alt={meal.name}
@@ -235,6 +283,11 @@ function App() {
                     <div style={{ padding: '16px' }}>
                       <div className="meal-type">{meal.type}</div>
                       <div className="meal-name" style={{ marginBottom: 0 }}>{meal.name}</div>
+                      {meal.skip && meal.skip.length > 0 && (
+                        <div style={{ fontSize: '0.8rem', color: '#b45309', marginTop: '6px' }}>
+                          👩‍🍳 Leave out: {meal.skip.join(', ')}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -266,6 +319,16 @@ function App() {
             </div>
           )}
         </div>
+      )}
+
+      {activeTab === 'home' && <WhatsAtHome />}
+
+      {activeTab === 'today' && (
+        <CookToday profile={profile} isFav={isFav} onToggleFavourite={toggleFavourite} />
+      )}
+
+      {activeTab === 'favs' && (
+        <Favourites favourites={favourites} onToggle={toggleFavourite} />
       )}
     </div>
   );

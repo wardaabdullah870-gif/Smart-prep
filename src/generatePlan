@@ -1,6 +1,7 @@
 // src/generatePlan.js
 import { allRecipes } from './recipes.js';
 import { foodImages } from './images.js';
+import { isAllowed, leaveOutNotes } from './pickyFilter.js';
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MEAL_TYPES = ["breakfast", "lunch", "dinner"];
@@ -46,10 +47,11 @@ for (const [path, url] of Object.entries(localPhotos)) {
 const urlUse = {};
 Object.values(foodImages).forEach((u) => { urlUse[u] = (urlUse[u] || 0) + 1; });
 
-const withImage = (recipe) => {
+// Adds the image, and a `skip` list: ingredients the user wants left out
+const withImage = (recipe, leaveOut = []) => {
   const web = foodImages[recipe.name];
   const image = localById[recipe.id] || (web && urlUse[web] === 1 ? web : null);
-  return { ...recipe, image };
+  return { ...recipe, image, skip: leaveOutNotes(recipe, leaveOut) };
 };
 
 // ---------- helpers ----------
@@ -81,8 +83,9 @@ function matchesDiet(recipe, dietType) {
 
 // ---------- filtering and ranking ----------
 
-// HARD rules only: diet and health. A recipe that breaks these is never shown.
-function getFilteredRecipes({ dietType, healthCondition }) {
+// HARD rules only: diet, health, and foods the user avoids completely.
+// A recipe that breaks these is never shown.
+function getFilteredRecipes({ dietType, healthCondition, avoid = [] }) {
   let list = allRecipes.filter((r) => matchesDiet(r, dietType));
 
   const badIngredients = medicalRules[healthCondition];
@@ -94,6 +97,9 @@ function getFilteredRecipes({ dietType, healthCondition }) {
         )
     );
   }
+
+  // Picky Eater Mode: hide meals containing foods to avoid
+  list = list.filter((recipe) => isAllowed(recipe, avoid));
 
   return dedupeByName(list);
 }
@@ -111,6 +117,7 @@ function rankRecipes(recipes, { cuisine, goal }) {
 // ---------- public API ----------
 
 export function generatePlan(profile) {
+  const leaveOut = profile.leaveOut || [];
   const baseRecipes = getFilteredRecipes(profile);
 
   // One ranked pool per meal type, so breakfast never gets a dinner
@@ -125,7 +132,7 @@ export function generatePlan(profile) {
       const pool = pools[type];
       if (pool.length === 0) continue; // no recipe of this type fits the settings
       // Walks down the list, so no repeats until the pool is used up
-      meals.push(withImage(pool[dayIndex % pool.length]));
+      meals.push(withImage(pool[dayIndex % pool.length], leaveOut));
     }
     return { day, meals };
   });
@@ -134,9 +141,10 @@ export function generatePlan(profile) {
 // excludeNames = names of every meal currently in the plan, so a swap
 // never returns something already on screen. Returns null if nothing else fits.
 export function swapSingleMeal(profile, mealType, excludeNames = []) {
+  const leaveOut = profile.leaveOut || [];
   const candidates = getFilteredRecipes(profile).filter((r) => r.type === mealType);
   const pool = rankRecipes(candidates, profile).filter((r) => !excludeNames.includes(r.name));
 
   if (pool.length === 0) return null;
-  return withImage(pool[0]);
+  return withImage(pool[0], leaveOut);
 }
